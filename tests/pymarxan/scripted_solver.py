@@ -6,6 +6,7 @@ from typing import Any
 
 import pulp
 
+from pymarxan.solvers._backends import _cbc_solver
 from pymarxan.solvers._mip_objectives import constraint_map
 
 Hook = Callable[[pulp.LpProblem], None]
@@ -19,7 +20,7 @@ class Scripted(pulp.LpSolver):
 
     def __init__(self, hooks: dict[int, Hook] | None = None) -> None:
         super().__init__(msg=False)
-        self.inner = pulp.PULP_CBC_CMD(msg=False)
+        self.inner = _cbc_solver(msg=False)
         self.hooks = hooks or {}
         self.calls = 0
         self.models: list[dict[str, tuple[int, float]]] = []

@@ -11,7 +11,7 @@ import pulp
 import pytest
 
 from pymarxan.models.problem import ConservationProblem
-from pymarxan.solvers._backends import _available_backends
+from pymarxan.solvers._backends import _available_backends, _cbc_solver
 from pymarxan.solvers._decisions import (
     SNAP_TOL,
     ZERO_TOL,
@@ -306,7 +306,7 @@ def test_connectivity_reward_survives(tiny_problem: ConservationProblem) -> None
         for v in model.variables():
             if v.name.startswith("zc_"):
                 v.cat = pulp.LpInteger  # bounds are already [0, 1]
-        model.solve(pulp.PULP_CBC_CMD(msg=False))
+        model.solve(_cbc_solver(msg=False))
     assert lp < float(pulp.value(model.objective)) - 1e-6
 
 

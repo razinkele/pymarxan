@@ -28,11 +28,12 @@ def test_make_solver_cbc_default():
 
 
 def test_make_solver_cbc_explicit():
-    """``"cbc"`` explicit selection returns a PULP_CBC_CMD instance."""
+    """``"cbc"`` returns a CBC solver: PULP_CBC_CMD when PuLP bundles the
+    binary, else COIN_CMD on the env's cbc (both are COIN_CMD)."""
     import pulp
 
     solver = _make_pulp_solver("cbc", time_limit=10, gap=0.01, verbose=False)
-    assert isinstance(solver, pulp.PULP_CBC_CMD)
+    assert isinstance(solver, pulp.COIN_CMD)
 
 
 def test_make_solver_highs_returns_highs_class():
@@ -156,3 +157,51 @@ def test_mip_solver_solves_via_explicit_cbc():
     assert sols[0].selected.sum() >= 2
     # Metadata should record which backend was used.
     assert sols[0].metadata.get("mip_backend") == "cbc"
+
+
+# --- CBC fallback when PuLP has no bundled binary ----------------------
+# conda-forge's noarch `pulp` ships without pulp/solverdir/cbc; CBC comes from
+# the `coin-or-cbc` package at <prefix>/bin/cbc, which is NOT on PATH when a
+# server (e.g. shiny-server) launches the env's python directly.
+
+
+@pytest.fixture
+def _no_bundled_cbc(monkeypatch, tmp_path):
+    import pulp
+
+    monkeypatch.setattr(pulp.PULP_CBC_CMD, "available", lambda self: False)
+    monkeypatch.setenv("PATH", str(tmp_path))  # nothing on PATH
+    fake = tmp_path / "prefix" / "bin" / "cbc"
+    fake.parent.mkdir(parents=True)
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr("sys.prefix", str(tmp_path / "prefix"))
+    return fake
+
+
+def test_cbc_falls_back_to_env_prefix_binary(_no_bundled_cbc):
+    import pulp
+
+    solver = _make_pulp_solver("cbc", time_limit=10, gap=0.01, verbose=False)
+    assert isinstance(solver, pulp.COIN_CMD)
+    assert solver.path == str(_no_bundled_cbc)
+
+
+def test_auto_falls_back_to_env_prefix_cbc(_no_bundled_cbc, monkeypatch):
+    import pulp
+
+    monkeypatch.setattr(pulp.HiGHS_CMD, "available", lambda self: False)
+    solver = _make_pulp_solver("auto", time_limit=10, gap=0.01, verbose=False)
+    assert isinstance(solver, pulp.COIN_CMD)
+    assert solver.path == str(_no_bundled_cbc)
+
+
+def test_available_backends_sees_env_prefix_cbc(_no_bundled_cbc):
+    assert _available_backends()["cbc"] is True
+
+
+def test_available_backends_cbc_false_when_no_binary_anywhere(
+    _no_bundled_cbc,
+):
+    _no_bundled_cbc.unlink()
+    assert _available_backends()["cbc"] is False

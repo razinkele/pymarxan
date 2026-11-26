@@ -5,28 +5,72 @@ core MIP solver, the zone MIP solver, and the river barrier MIP — build their
 PuLP solver instance the same way without importing each other's privates.
 
 PuLP supports several solver backends; pymarxan exposes three by name
-(cbc, highs, gurobi) plus ``"auto"``. CBC ships with PuLP — always available.
+(cbc, highs, gurobi) plus ``"auto"``. CBC ships with PuLP from PyPI;
+conda-forge's pulp relies on the ``coin-or-cbc`` binary instead, which
+``_cbc_solver`` locates even when it is off ``PATH``.
 HiGHS is opt-in via a pip-installable binary (or system PATH). Gurobi requires
 ``gurobipy`` (the ``pymarxan[gurobi]`` extra).
 """
 from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
 
 import pulp
 
 _MIP_BACKEND_NAMES = ("auto", "cbc", "highs", "gurobi")
 
 
+def _env_cbc_path() -> str | None:
+    """Locate a ``cbc`` binary outside PuLP's bundled solverdir.
+
+    conda-forge's noarch ``pulp`` ships without a bundled CBC; the binary
+    comes from ``coin-or-cbc`` at ``<sys.prefix>/bin/cbc``. That directory
+    is not on ``PATH`` when a server launches the env's python directly
+    (e.g. shiny-server), so check ``PATH`` first, then the env prefix.
+    """
+    found = shutil.which("cbc")
+    if found:
+        return found
+    prefix = Path(sys.prefix)
+    for candidate in (prefix / "bin" / "cbc", prefix / "Library" / "bin" / "cbc.exe"):
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def _cbc_solver(**kwargs):
+    """PuLP's bundled CBC when present, else ``COIN_CMD`` on the env's cbc.
+
+    Falls back to ``PULP_CBC_CMD`` (which fails at solve time with PuLP's
+    own message) when no binary exists anywhere.
+    """
+    bundled = pulp.PULP_CBC_CMD(**kwargs)
+    try:
+        if bundled.available():
+            return bundled
+    except Exception:
+        pass
+    path = _env_cbc_path()
+    if path is not None:
+        return pulp.COIN_CMD(path=path, **kwargs)
+    return bundled
+
+
 def _available_backends() -> dict[str, bool]:
     """Detect which MIP backends can actually run a solve right now.
 
-    Returns ``{backend_name: bool}``. CBC is always True (ships with PuLP);
+    Returns ``{backend_name: bool}``. CBC is True when PuLP bundles it
+    or a ``cbc`` binary is on ``PATH`` or in the env prefix;
     HiGHS / Gurobi True iff the respective binary or Python package is
     discoverable. Callers use this to surface 'why-not' status in the UI
     or pick the best backend under ``"auto"``.
     """
     result: dict[str, bool] = {}
     try:
-        result["cbc"] = bool(pulp.PULP_CBC_CMD(msg=False).available())
+        result["cbc"] = bool(_cbc_solver(msg=False).available())
     except Exception:
         result["cbc"] = False
     try:
@@ -88,7 +132,7 @@ def _make_pulp_solver(
 
     kwargs = {"msg": int(verbose), "timeLimit": time_limit, "gapRel": gap}
     if backend == "cbc":
-        return pulp.PULP_CBC_CMD(**kwargs)
+        return _cbc_solver(**kwargs)
     if backend == "highs":
         return pulp.HiGHS_CMD(**kwargs)
     if backend == "gurobi":

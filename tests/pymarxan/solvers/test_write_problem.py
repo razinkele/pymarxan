@@ -11,6 +11,7 @@ import pytest
 
 from pymarxan.io.readers import load_project
 from pymarxan.solvers import HeuristicSolver, MIPSolver, write_problem
+from pymarxan.solvers._backends import _cbc_solver
 from pymarxan.solvers.base import SolverConfig
 from pymarxan.zones import ZoneMIPSolver
 from tests.pymarxan.solvers.test_stage1_golden_v038 import make_relabs_problem
@@ -26,13 +27,13 @@ def _simple(blm: float):
 
 def _solve_mps(path: Path) -> float:
     _, model = pulp.LpProblem.fromMPS(str(path))
-    model.solve(pulp.PULP_CBC_CMD(msg=False))
+    model.solve(_cbc_solver(msg=False))
     return float(pulp.value(model.objective))
 
 
 def _solve_lp_with_cbc(path: Path) -> float:
     out = subprocess.run(
-        [pulp.PULP_CBC_CMD().path, str(path), "solve"], capture_output=True, text=True,
+        [_cbc_solver().path, str(path), "solve"], capture_output=True, text=True,
         check=True,
     ).stdout
     match = re.search(r"Objective value:\s+([-\d.eE+]+)", out)

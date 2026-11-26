@@ -6,6 +6,7 @@ import warnings
 import pulp
 import pytest
 
+from pymarxan.solvers._backends import _cbc_solver
 from pymarxan.solvers._mip_objectives import (
     BUILDERS,
     ObjectiveContext,
@@ -17,7 +18,7 @@ from pymarxan.solvers._mip_objectives import (
     validate_shortfall,
 )
 
-CBC = pulp.PULP_CBC_CMD(msg=False)
+CBC = _cbc_solver(msg=False)
 AMOUNTS = {"a": {1: 60.0, 3: 30.0}, "b": {2: 8.0, 3: 5.0}}
 TARGETS = {"a": 100.0, "b": 10.0}
 

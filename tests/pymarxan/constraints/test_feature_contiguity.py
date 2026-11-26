@@ -7,6 +7,7 @@ import pytest
 
 from pymarxan.constraints.feature_contiguity import FeatureContiguityConstraint
 from pymarxan.models.problem import ConservationProblem
+from pymarxan.solvers._backends import _cbc_solver
 
 # ------------------------------------------------------------------
 # Helpers
@@ -201,7 +202,7 @@ class TestFeatureContiguityMIP:
         c = FeatureContiguityConstraint()
         c.apply_to_mip(problem, model, x)
 
-        status = model.solve(pulp.PULP_CBC_CMD(msg=0))
+        status = model.solve(_cbc_solver(msg=0))
         assert status == pulp.constants.LpStatusOptimal
 
         selected_pus = {pid for pid in [1, 2, 3, 4] if x[pid].varValue > 0.5}
